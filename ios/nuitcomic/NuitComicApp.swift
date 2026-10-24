@@ -17,6 +17,9 @@ struct nuitcomicApp: App {
 
     init() {
         setupKingfisher()
+        Task.detached(priority: .utility) {
+            prepareChapterCache()
+        }
         modelContainer = try! ModelContainer(for: StoredComic.self, SearchHistory.self)
         let storedComicStore = StoredComicStore(context: modelContainer.mainContext)
         appState = AppState(storedComicStore: storedComicStore)
@@ -29,6 +32,8 @@ struct nuitcomicApp: App {
                 .modelContainer(modelContainer)
                 .task {
                     await appState.refreshSearchIndexIfNeeded()
+                }
+                .task {
                     await appState.checkAppUpdateIfNeeded()
                 }
                 .onChange(of: scenePhase) { _, newPhase in
@@ -36,6 +41,8 @@ struct nuitcomicApp: App {
 
                     Task {
                         await appState.refreshSearchIndexIfNeeded()
+                    }
+                    Task {
                         await appState.checkAppUpdateIfNeeded()
                     }
                 }

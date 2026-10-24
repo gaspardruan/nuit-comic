@@ -41,8 +41,11 @@ func load<T: Decodable>(_ filename: String) -> T {
 func transTime(from timeString: String) -> Date {
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+    formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
     formatter.locale = Locale(identifier: "en_US_POSIX")
-    return formatter.date(from: timeString)!
+    if let date = formatter.date(from: timeString) { return date }
+    formatter.dateFormat = "yyyy-MM-dd"
+    return formatter.date(from: timeString) ?? .distantPast
 }
 
 func formatTime(from date: Date) -> String {

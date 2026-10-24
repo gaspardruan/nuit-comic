@@ -5,106 +5,58 @@
 //  Created by Gaspard Ruan on 2026/1/24.
 //
 
-import Alamofire
 import Foundation
 
+@MainActor
 @Observable
 final class ConditionComicFetcher {
-    private let section: HomeSection
-    private let pageSize = ServerConfig.pageSize
+    typealias FetchPage = (Int, Int) async throws -> ComicPage
+    private let fetchPage: FetchPage
     private var pageNum = 1
+    private var day: Int?
+    private var requestID = UUID()
 
     var comics: [Comic] = []
     var errorMessage: String?
-    var firstLoading = false
     var isLoading = false
     var isFinished = false
 
-    init(section: HomeSection) {
-        self.section = section
+    init(section: HomeSection, fetchPage: FetchPage? = nil) {
+        self.fetchPage = fetchPage ?? { day, page in
+            try await ComicClient.shared.section(section, day: day, page: page)
+        }
     }
 
-    @MainActor
-    func firstLoad() async {
-        guard comics.isEmpty else { return }
-        firstLoading = true
-        defer { firstLoading = false }
+    func load(day: Int) async {
+        if self.day == day && (!comics.isEmpty || isFinished) { return }
+        requestID = UUID()
+        self.day = day
+        pageNum = 1
+        comics = []
+        errorMessage = nil
+        isFinished = false
+        isLoading = false
         await loadMore()
     }
 
-    @MainActor
     func loadMore() async {
         guard !isLoading, !isFinished else { return }
-
-        var order = ""
-        var isOver = false
-        switch section {
-        case .newComics:
-            order = "id desc"
-        case .updatedComics:
-            order = "update_time desc"
-        case .recommendedComics:
-            order = ""
-        case .mostReadComics:
-            order = "view desc"
-        case .mostFollowedComics:
-            order = "mark desc"
-        case .mostReadOverComics:
-            order = "view desc"
-            isOver = true
-        case .mostSearchedComics:
-            return
-        }
-
+        let currentRequest = requestID
         isLoading = true
-        defer { isLoading = false }
         errorMessage = nil
-
-        var fetchedComics: [Comic]
+        defer { if requestID == currentRequest { isLoading = false } }
         do {
-            fetchedComics = try await fetchComics(order: order, isOver: isOver)
-        } catch {
-            errorMessage = error.localizedDescription
+            let page = try await fetchPage(day ?? 0, pageNum)
+            try Task.checkCancellation()
+            guard requestID == currentRequest else { return }
+            var knownIDs = Set(comics.map(\.id))
+            comics.append(contentsOf: page.list.filter { knownIDs.insert($0.id).inserted })
+            isFinished = page.lastPage || page.list.isEmpty
+            pageNum += 1
+        } catch is CancellationError {
             return
+        } catch {
+            if requestID == currentRequest { errorMessage = error.localizedDescription }
         }
-
-        if fetchedComics.count < pageSize {
-            isFinished = true
-        }
-        comics.append(contentsOf: fetchedComics)
-        pageNum += 1
     }
-
-    private func fetchComics(order: String, isOver: Bool) async throws
-        -> [Comic]
-    {
-        let start = (pageNum - 1) * pageSize
-        let limit = pageSize
-
-        var fetchedComics: [Comic]
-
-        if !order.isEmpty {
-            var paramaters: Parameters = [
-                "start": start, "limit": limit, "type": 1,
-                "order": order,
-            ]
-
-            if isOver { paramaters["mhstatus"] = 1 }
-
-            let decoded: Comics = try await ApiClient.shared.request(
-                "/getbook.html",
-                method: .post,
-                parameters: paramaters
-            )
-
-            fetchedComics = decoded.data
-        } else {
-            let decoded: RecommendComicWrapper = try await ApiClient.shared
-                .request("/getpage/tp/1-recommend-\(pageNum)")
-            fetchedComics = decoded.result.list
-        }
-
-        return fetchedComics
-    }
-
 }

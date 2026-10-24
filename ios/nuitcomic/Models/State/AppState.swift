@@ -119,16 +119,30 @@ final class AppState {
             let status = try await comicSearchStore.status()
             searchStatus = status
 
-            if !force, let lastSyncAt = status.lastSyncAt,
-                Date().timeIntervalSince(lastSyncAt) < 12 * 60 * 60
+            let now = Date()
+            if !force, let lastFullSyncAt = status.lastFullSyncAt,
+                now.timeIntervalSince(lastFullSyncAt) < 7 * 24 * 60 * 60,
+                let lastSyncAt = status.lastSyncAt,
+                now.timeIntervalSince(lastSyncAt) < 12 * 60 * 60
             {
                 return
             }
 
-            let comics = try await ComicClient.shared.fetchAllComics()
-            searchStatus = try await comicSearchStore.replaceIndex(with: comics)
+            if force || status.needsFullSync(at: now) {
+                let comics = try await ComicClient.shared.fetchAllComics()
+                try Task.checkCancellation()
+                searchStatus = try await comicSearchStore.replaceIndex(with: comics)
+            } else if let sourceUpdatedAt = status.sourceUpdatedAt, let maximumID = status.maximumComicID {
+                let comics = try await ComicClient.shared.fetchComicChanges(
+                    updatedSince: sourceUpdatedAt, afterID: maximumID)
+                try Task.checkCancellation()
+                searchStatus = try await comicSearchStore.upsertIndex(with: comics)
+            }
+        } catch is CancellationError {
+            return
         } catch {
             // Preserve the last usable index when a background refresh fails.
+            guard !Task.isCancelled else { return }
             searchIndexError = error.localizedDescription
         }
     }

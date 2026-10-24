@@ -25,6 +25,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -38,6 +39,8 @@ import kotlinx.coroutines.runBlocking
 import name.gaspardruan.nuitcomic.R
 import name.gaspardruan.nuitcomic.data.Chapter
 import name.gaspardruan.nuitcomic.data.Comic
+import name.gaspardruan.nuitcomic.data.CatalogWatermark
+import name.gaspardruan.nuitcomic.data.ComicPage
 import name.gaspardruan.nuitcomic.data.ComicDatabase
 import name.gaspardruan.nuitcomic.data.ComicRepository
 import name.gaspardruan.nuitcomic.data.ComicSource
@@ -70,6 +73,11 @@ class BrowsingSmokeTest {
     private val recommendation = Comic(84, "Dawn Adventures", description = "A new day")
     private val recommendationChapters = listOf(Chapter(80, "Dawn chapter", listOf("https://example.invalid/dawn.jpg")))
     private var recommendations = emptyList<Comic>()
+    private var sectionComics: List<Comic>? = null
+    private var sectionRequestCount = 0
+    private var catalogRequestCount = 0
+    private var incrementalRequestCount = 0
+    private var currentTime = System.currentTimeMillis()
     private lateinit var repository: ComicRepository
     private val visible = mutableStateOf(true)
     private val owner = mutableStateOf(newOwner())
@@ -77,11 +85,19 @@ class BrowsingSmokeTest {
     private val read = AtomicReference<Pair<Int, Int>?>(null)
     private val readComic = AtomicReference<Comic?>(null)
     private val source = object : ComicSource {
+        override suspend fun changedComics(watermark: CatalogWatermark): List<Comic> {
+            incrementalRequestCount++
+            return emptyList()
+        }
         override suspend fun home() = HomeFeed(mapOf(HomeSection.NEW to listOf(comic)))
-        override suspend fun random() = recommendations
-        override suspend fun list(section: HomeSection, page: Int) = if (page == 1) listOf(comic) else emptyList()
+        override suspend fun random(excludedID: Int?) = recommendations.filter { it.id != excludedID }
+        override suspend fun list(section: HomeSection, page: Int, day: Int): ComicPage {
+            sectionRequestCount++
+            return ComicPage(if (page == 1) sectionComics ?: listOf(comic) else emptyList(), true)
+        }
         override suspend fun chapters(comicID: Int) = if (comicID == comic.id) chapters else recommendationChapters
         override suspend fun allComics(): List<Comic> {
+            catalogRequestCount++
             indexGate?.await()
             return listOf(comic, recommendation)
         }
@@ -132,7 +148,7 @@ class BrowsingSmokeTest {
         assertTrue(runBlocking { repository.library.first().single().isCollected })
     }
 
-    @Test fun searchWaitsForIndexAndUsesTheSameQueryWhenIndexBecomesReady() {
+    @Test fun searchWaitsForIndexAndRetainsResultsAfterReturningFromDetail() {
         indexGate = CompletableDeferred()
         launch()
         compose.onAllNodesWithText(text(R.string.tab_search)).onLast().performClick()
@@ -146,6 +162,42 @@ class BrowsingSmokeTest {
         compose.onNode(hasSetTextAction()).assertIsDisplayed()
         waitForComic()
         compose.onNodeWithText(comic.title).assertIsDisplayed()
+    }
+
+    @Test fun returningToForegroundChecksAnExpiredIndexWithoutRecreatingTheApp() {
+        comic = comic.copy(updateTime = 1_000L)
+        launch()
+        compose.waitUntil(5_000) {
+            repository.searchStatus.value.lastSyncAt == currentTime && !repository.searchStatus.value.isRefreshing
+        }
+        assertEquals(1, catalogRequestCount)
+        assertEquals(0, incrementalRequestCount)
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        currentTime += 13 * 60 * 60 * 1_000L
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(5_000) {
+            repository.searchStatus.value.lastSyncAt == currentTime && !repository.searchStatus.value.isRefreshing
+        }
+        assertEquals(1, catalogRequestCount)
+        assertEquals(1, incrementalRequestCount)
+        waitForComic()
+    }
+
+    @Test fun datedSectionKeepsItsScrollPositionAfterReturningFromDetail() {
+        sectionComics = (1..30).map { Comic(1000 + it, "Section comic $it") }
+        val target = sectionComics!![20]
+        launch()
+        waitForComic()
+        compose.onNodeWithText(text(R.string.section_new)).performClick()
+        compose.onNodeWithText(text(R.string.section_today)).assertIsDisplayed()
+        compose.waitUntil(5_000) { sectionRequestCount > 0 }
+        scrollDetailTo(target.title)
+        compose.onNodeWithText(target.title).assertIsDisplayed().performClick()
+        waitForReadingAction()
+        compose.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        compose.onNodeWithText(target.title).assertIsDisplayed()
+        assertEquals(1, sectionRequestCount)
     }
 
     @Test fun aboutActionOnlyAppearsOnRootSearch() {
@@ -339,7 +391,7 @@ class BrowsingSmokeTest {
     }
 
     private fun openRepository() = ComicRepository(
-        Room.databaseBuilder(context, ComicDatabase::class.java, databaseName).build(), source, client,
+        Room.databaseBuilder(context, ComicDatabase::class.java, databaseName).build(), source, client, { currentTime },
     )
 
     private fun text(id: Int) = context.getString(id)

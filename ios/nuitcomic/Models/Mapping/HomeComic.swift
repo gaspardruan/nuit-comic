@@ -8,40 +8,24 @@
 import SwiftUI
 
 struct HomeComic {
+    let popularComics: [Comic]
     let newComics: [Comic]
-    let updatedComics: [Comic]
+    let rankedComics: [Comic]
     let recommendedComics: [Comic]
-    let mostReadComics: [Comic]
-    let mostFollowedComics: [Comic]
-    let mostReadOverComics: [Comic]
-    let mostSearchedComics: [Comic]
 }
 
 enum HomeSection {
+    case popularComics
     case newComics
-    case updatedComics
+    case rankedComics
     case recommendedComics
-    case mostReadComics
-    case mostFollowedComics
-    case mostReadOverComics
-    case mostSearchedComics
 
     var localizedTitleKey: LocalizedStringKey {
         switch self {
-        case .newComics:
-            "home.section.new"
-        case .updatedComics:
-            "home.section.updated"
-        case .recommendedComics:
-            "home.section.recommended"
-        case .mostReadComics:
-            "home.section.mostRead"
-        case .mostFollowedComics:
-            "home.section.mostFollowed"
-        case .mostReadOverComics:
-            "home.section.mostReadOver"
-        case .mostSearchedComics:
-            "home.section.mostSearched"
+        case .popularComics: "home.section.popular"
+        case .newComics: "home.section.new"
+        case .rankedComics: "home.section.ranked"
+        case .recommendedComics: "home.section.recommended"
         }
     }
 }
@@ -51,16 +35,17 @@ struct Comics: Decodable {
 }
 
 struct HomeComicResponse: Decodable {
-    let newComics1: Comics
-    let newComics2: Comics
-    let recommendedComics1: Comics
-    let recommendedComics2: Comics
+    let mzsx: [Comic]
+    let top: [Comic]
+    let rmtj: [Comic]
 
-    enum CodingKeys: String, CodingKey {
-        case newComics1 = "jphc1"
-        case newComics2 = "jphc2"
-        case recommendedComics1 = "rmtj1"
-        case recommendedComics2 = "rmtj2"
+    enum CodingKeys: String, CodingKey { case mzsx, top, rmtj }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        mzsx = try container.decodeIfPresent([Comic].self, forKey: .mzsx) ?? []
+        top = try container.decodeIfPresent([Comic].self, forKey: .top) ?? []
+        rmtj = try container.decodeIfPresent([Comic].self, forKey: .rmtj) ?? []
     }
 }
 

@@ -10,12 +10,14 @@ import Observation
 
 @Observable
 class RandomComicFetcher {
+    private let excludedID: Int?
     var comics: [Comic]
     var firstLoaded = false
     var isLoading = false
     var errorMessage: String? = nil
 
-    init(comics: [Comic]?) {
+    init(comics: [Comic]?, excludedID: Int? = nil) {
+        self.excludedID = excludedID
         if comics == nil {
             self.comics = Array(repeating: Comic(), count: 6)
         } else {
@@ -37,21 +39,21 @@ class RandomComicFetcher {
         defer { isLoading = false }
 
         do {
-            comics = try await Self.fetch()
+            comics = try await Self.fetch(excluding: excludedID)
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    static func fetch() async throws -> [Comic] {
+    static func fetch(excluding comicID: Int? = nil) async throws -> [Comic] {
         let decoded: Comics =
             try await ApiClient.shared.request(
-                "/getcnxh.html",
+                "/getCnxh.html",
                 method: .post,
                 parameters: [
-                    "limit": 6
-                ],
-                cache: false
+                    "limit": 6,
+                    "exclude": comicID ?? 0
+                ]
             )
         return decoded.data
     }

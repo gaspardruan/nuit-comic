@@ -18,12 +18,7 @@
     <string name="common_delete">删除</string>
     <string name="common_clear">清除</string>
     <string name="section_new">新作</string>
-    <string name="section_updated">更新</string>
     <string name="section_recommended">推荐</string>
-    <string name="section_most_read">最多阅读</string>
-    <string name="section_most_followed">最多收藏</string>
-    <string name="section_completed">最多阅读（完结）</string>
-    <string name="section_most_searched">最多搜索</string>
     <string name="section_random">猜你喜欢</string>
     <string name="detail_views">阅读指数 %1$s</string>
     <string name="detail_collect">收藏</string>
@@ -59,8 +54,6 @@
     <string name="shelf_progress">%1$d / %2$d 章</string>
     <string name="shelf_unread">尚未阅读</string>
     <string name="search_prompt">漫画名、简介、关键词、作者</string>
-    <string name="search_preparing">正在准备搜索…</string>
-    <string name="search_cached_error">搜索数据更新失败，仍可搜索已保存的内容。</string>
     <string name="search_history">近期搜索记录</string>
     <string name="search_history_empty">搜索你喜欢的漫画。</string>
     <string name="search_clear_title">清除搜索历史记录？</string>
@@ -70,14 +63,20 @@
     <string name="about_title">关于</string>
     <string name="about_intro">一个为了学习做的漫画阅读应用，希望带来舒适的阅读体验。</string>
     <string name="about_version">版本号</string>
-    <string name="about_comic_count">漫画数量</string>
-    <string name="about_last_sync">搜索同步时间</string>
-    <string name="about_not_synced">尚未同步</string>
-    <string name="about_refresh_index">更新搜索数据</string>
     <string name="about_links">相关链接</string>
     <string name="about_android_releases">Android 版本 · 下载 APK</string>
     <string name="update_title">发现新版本</string>
     <string name="update_message">检测到 Android 新版本 %1$s。</string>
     <string name="update_download">查看更新</string>
     <string name="update_later">稍后</string>
+    <string name="section_popular">大家都在看</string>
+    <string name="section_ranking">排行榜</string>
+    <string name="section_today">今天</string>
+    <string name="section_yesterday">昨天</string>
+    <string name="search_preparing">正在准备搜索…</string>
+    <string name="search_cached_error">搜索数据更新失败，仍可搜索已保存的内容。</string>
+    <string name="about_comic_count">漫画数量</string>
+    <string name="about_last_sync">搜索同步时间</string>
+    <string name="about_not_synced">尚未同步</string>
+    <string name="about_refresh_index">更新搜索数据</string>
 </resources>

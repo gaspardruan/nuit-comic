@@ -74,6 +74,15 @@ struct ComicDetailView: View {
                     title: comic.title
                 )
 
+                if let error = fetcher.errorMessage {
+                    VStack(spacing: AppSpacing.tight) {
+                        Text(error).font(.footnote).foregroundStyle(.secondary)
+                        Button("common.retry") {
+                            Task { await fetcher.fetch(comicID: comic.id) }
+                        }
+                    }
+                }
+
                 ChapterButton(
                     comic: comic,
                     chapters: fetcher.chapters,
@@ -89,7 +98,7 @@ struct ComicDetailView: View {
             .padding(.horizontal, AppSpacing.standard)
             .padding(.vertical, AppSpacing.tight)
 
-            RandomComicSection()
+            RandomComicSection(excludedID: comic.id)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
         }

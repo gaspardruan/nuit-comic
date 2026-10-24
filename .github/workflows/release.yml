@@ -36,6 +36,7 @@ jobs:
       - name: Run regression tests
         run: |
           python3 scripts/tests/ReleaseWorkflowTests.py
+          sh ios/Tests/run-api-contract-tests.sh
           sh ios/Tests/run-reader-state-tests.sh
           sh ios/Tests/run-search-index-tests.sh
           sh ios/Tests/run-image-downsampler-tests.sh

@@ -69,12 +69,7 @@
 "about.latestVersion" = "最新版本";
 "about.updateMessage" = "更新说明";
 "home.section.new" = "新作";
-"home.section.updated" = "更新";
 "home.section.recommended" = "推荐";
-"home.section.mostRead" = "最多阅读";
-"home.section.mostFollowed" = "最多收藏";
-"home.section.mostReadOver" = "最多阅读（完结）";
-"home.section.mostSearched" = "最多搜索";
 "random.recommend" = "猜你喜欢";
 "search.database.open" = "打开搜索数据库失败：%@";
 "search.database.execute" = "执行搜索数据库语句失败：%@";
@@ -84,3 +79,18 @@
 "update.alert.title" = "发现新版本";
 "update.alert.message" = "检测到新版本 %@。";
 "update.alert.install" = "前往安装";
+
+"home.section.popular" = "大家都在看";
+"home.section.ranked" = "排行榜";
+"detail.chapters.empty" = "暂无可用章节";
+"network.invalidResponse" = "服务器返回了无效的数据";
+
+"home.today" = "今天";
+"home.yesterday" = "昨天";
+"home.empty" = "当天暂无漫画";
+
+"detail.chapters.invalidPage" = "章节分页数据异常，请稍后重试";
+
+"search.data.repeatedPage" = "服务器返回了重复的漫画列表，已保留原有搜索数据，请稍后重试。";
+
+"search.data.invalidPage" = "服务器返回了无效或无序的漫画列表，已保留原有搜索数据，请稍后重试。";

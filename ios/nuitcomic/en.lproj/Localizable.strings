@@ -69,12 +69,7 @@
 "about.latestVersion" = "Latest Version";
 "about.updateMessage" = "Message";
 "home.section.new" = "New";
-"home.section.updated" = "Updated";
 "home.section.recommended" = "Recommended";
-"home.section.mostRead" = "Most Read";
-"home.section.mostFollowed" = "Most Collected";
-"home.section.mostReadOver" = "Most Read (Completed)";
-"home.section.mostSearched" = "Most Searched";
 "random.recommend" = "You May Like";
 "search.database.open" = "Failed to open search database: %@";
 "search.database.execute" = "Failed to execute search database statement: %@";
@@ -84,3 +79,18 @@
 "update.alert.title" = "Update Available";
 "update.alert.message" = "Version %@ is available.";
 "update.alert.install" = "Install Update";
+
+"home.section.popular" = "Everyone is reading";
+"home.section.ranked" = "Rankings";
+"detail.chapters.empty" = "No chapters are available.";
+"network.invalidResponse" = "The server returned invalid data.";
+
+"home.today" = "Today";
+"home.yesterday" = "Yesterday";
+"home.empty" = "No comics for this day";
+
+"detail.chapters.invalidPage" = "The server repeated a chapter page. Please try again later.";
+
+"search.data.repeatedPage" = "The server repeated a catalog page. Your saved search data is unchanged. Please try again later.";
+
+"search.data.invalidPage" = "The server returned an invalid or unordered catalog page. Your saved search data is unchanged. Please try again later.";

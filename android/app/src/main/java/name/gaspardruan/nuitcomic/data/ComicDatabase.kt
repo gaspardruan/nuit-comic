@@ -10,6 +10,8 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "library")
@@ -34,7 +36,11 @@ internal data class SearchComicEntry(
 )
 
 @Entity(tableName = "search_metadata")
-internal data class SearchMetadata(@PrimaryKey val id: Int = 1, val lastSyncAt: Long)
+internal data class SearchMetadata(
+    @PrimaryKey val id: Int = 1,
+    val lastSyncAt: Long,
+    val lastFullSyncAt: Long? = null,
+)
 
 @Entity(tableName = "chapter_cache")
 internal data class ChapterCacheEntry(@PrimaryKey val comicID: Int, val chapters: String, val fetchedAt: Long)
@@ -86,6 +92,9 @@ internal interface ComicDao {
     @Query("SELECT COUNT(*) FROM search_comics")
     suspend fun searchComicCount(): Int
 
+    @Query("SELECT COALESCE(MAX(comic_updateTime), 0) AS updatedAt, COALESCE(MAX(id), 0) AS maxID FROM search_comics")
+    suspend fun searchWatermark(): CatalogWatermark
+
     @Query("SELECT * FROM search_metadata WHERE id = 1")
     suspend fun searchMetadata(): SearchMetadata?
 
@@ -135,9 +144,17 @@ internal interface ComicDao {
 @Database(
     entities = [LibraryEntry::class, SearchComicEntry::class, SearchMetadata::class,
         SearchHistoryEntry::class, ChapterCacheEntry::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 internal abstract class ComicDatabase : RoomDatabase() {
     abstract fun comics(): ComicDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE search_metadata ADD COLUMN lastFullSyncAt INTEGER")
+            }
+        }
+    }
 }

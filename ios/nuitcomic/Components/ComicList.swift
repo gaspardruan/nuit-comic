@@ -22,7 +22,7 @@ struct ComicList: View {
                 ) {
                     ComicListItem(comic: comic)
                         .onAppear {
-                            if index == comics.count - threshold {
+                            if index >= max(0, comics.count - threshold) {
                                 onReachBottom()
                             }
                         }

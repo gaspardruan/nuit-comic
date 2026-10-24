@@ -51,13 +51,10 @@ import name.gaspardruan.nuitcomic.data.HomeSection
 
 internal val HomeSection.titleResource: Int
     get() = when (this) {
+        HomeSection.POPULAR -> R.string.section_popular
         HomeSection.NEW -> R.string.section_new
-        HomeSection.UPDATED -> R.string.section_updated
+        HomeSection.RANKING -> R.string.section_ranking
         HomeSection.RECOMMENDED -> R.string.section_recommended
-        HomeSection.MOST_READ -> R.string.section_most_read
-        HomeSection.MOST_FOLLOWED -> R.string.section_most_followed
-        HomeSection.COMPLETED -> R.string.section_completed
-        HomeSection.MOST_SEARCHED -> R.string.section_most_searched
     }
 
 @Composable

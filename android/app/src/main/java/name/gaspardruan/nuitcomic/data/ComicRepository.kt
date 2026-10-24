@@ -11,9 +11,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
@@ -26,7 +28,8 @@ class ComicRepository internal constructor(
     constructor(context: Context) : this(context.applicationContext, defaultHttpClient())
 
     private constructor(context: Context, client: OkHttpClient) : this(
-        Room.databaseBuilder(context, ComicDatabase::class.java, "nuitcomic.db").build(),
+        Room.databaseBuilder(context, ComicDatabase::class.java, "nuitcomic.db")
+            .addMigrations(ComicDatabase.MIGRATION_1_2).build(),
         ComicApi(client),
         client,
     )
@@ -40,16 +43,17 @@ class ComicRepository internal constructor(
     val searchHistory: Flow<List<String>> = dao.searchHistory()
 
     suspend fun home(): HomeFeed = source.home()
-    suspend fun random(): List<Comic> = source.random()
-    suspend fun list(section: HomeSection, page: Int): List<Comic> = source.list(section, page)
+    suspend fun random(excludedID: Int? = null): List<Comic> = source.random(excludedID)
+    suspend fun list(section: HomeSection, page: Int, day: Int = 0): ComicPage = source.list(section, page, day)
 
     // Recently opened books can enable reading immediately while their stored cache is refreshed.
     fun cachedChapters(comicID: Int): List<Chapter>? = chapterMemory.get(comicID)
 
     suspend fun chapters(comicID: Int): List<Chapter> = withContext(Dispatchers.IO) {
         val cached = dao.cachedChapters(comicID)
-        if (cached != null && now() - cached.fetchedAt in 0 until CHAPTER_CACHE_AGE) {
-            return@withContext ChapterCache.decode(cached.chapters)
+        val cachedChapters = cached?.let { ChapterCache.current(it.chapters) }
+        if (cachedChapters != null && now() - cached.fetchedAt in 0 until CHAPTER_CACHE_AGE) {
+            return@withContext cachedChapters
         }
         val chapters = try {
             source.chapters(comicID)
@@ -57,7 +61,7 @@ class ComicRepository internal constructor(
             throw cancelled
         } catch (error: Exception) {
             // Previously opened chapters remain available when the server cannot be reached.
-            return@withContext cached?.let { ChapterCache.decode(it.chapters) } ?: throw error
+            return@withContext cachedChapters ?: throw error
         }
         val encoded = ChapterCache.encode(chapters)
         database.withTransaction {
@@ -145,17 +149,25 @@ class ComicRepository internal constructor(
         try {
             val previous = readSearchStatus()
             mutableSearchStatus.value = previous.copy(isRefreshing = true)
-            val lastSync = previous.lastSyncAt
-            if (!force && lastSync != null && now() - lastSync in 0 until SEARCH_MAX_AGE) return
+            val (metadata, watermark) = database.withTransaction {
+                dao.searchMetadata() to dao.searchWatermark()
+            }
+            val lastFull = metadata?.lastFullSyncAt
+            val fullSync = force || lastFull == null || now() - lastFull !in 0 until FULL_SEARCH_MAX_AGE
+            if (!fullSync && now() - metadata.lastSyncAt in 0 until SEARCH_MAX_AGE) return
+            val replace = fullSync || watermark.updatedAt <= 0 || watermark.maxID <= 0
 
-            // Download and decode first. A failure never deletes the last usable index.
-            val comics = source.allComics()
+            // Neither feed can change the index until the complete sync has succeeded.
+            val comics = if (replace) source.allComics() else source.changedComics(watermark)
+            currentCoroutineContext().ensureActive()
             database.withTransaction {
-                dao.clearSearchIndex()
+                if (replace) dao.clearSearchIndex()
                 comics.chunked(200).forEach { batch ->
                     dao.insertSearchComics(batch.map { SearchComicEntry(it.id, it) })
                 }
-                dao.saveSearchMetadata(SearchMetadata(lastSyncAt = now()))
+                val completedAt = now()
+                dao.saveSearchMetadata(SearchMetadata(lastSyncAt = completedAt,
+                    lastFullSyncAt = if (replace) completedAt else lastFull))
             }
             mutableSearchStatus.value = readSearchStatus().copy(isRefreshing = true)
         } catch (cancelled: CancellationException) {
@@ -187,6 +199,7 @@ class ComicRepository internal constructor(
 
     private companion object {
         const val SEARCH_MAX_AGE = 12 * 60 * 60 * 1_000L
+        const val FULL_SEARCH_MAX_AGE = 7 * 24 * 60 * 60 * 1_000L
         const val CHAPTER_CACHE_AGE = 3 * 60 * 1_000L
     }
 }

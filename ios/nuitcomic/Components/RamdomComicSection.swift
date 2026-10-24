@@ -10,8 +10,8 @@ import SwiftUI
 struct RandomComicSection: View {
     @State private var fetcher: RandomComicFetcher
 
-    init(comics: [Comic]? = nil) {
-        fetcher = RandomComicFetcher(comics: comics)
+    init(comics: [Comic]? = nil, excludedID: Int? = nil) {
+        fetcher = RandomComicFetcher(comics: comics, excludedID: excludedID)
     }
 
     var body: some View {
@@ -26,7 +26,14 @@ struct RandomComicSection: View {
                 }
                 .fontWeight(.semibold)
             }
-        }.task {
+        }
+        .overlay(alignment: .bottom) {
+            if fetcher.errorMessage != nil {
+                Button("common.retry", action: handleTap)
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .task {
             await fetcher.firstRandom()
         }
     }

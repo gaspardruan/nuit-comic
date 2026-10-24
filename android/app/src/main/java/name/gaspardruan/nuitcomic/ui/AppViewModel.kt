@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import name.gaspardruan.nuitcomic.data.Chapter
@@ -20,7 +23,6 @@ import name.gaspardruan.nuitcomic.data.ComicRepository
 import name.gaspardruan.nuitcomic.data.HomeFeed
 import name.gaspardruan.nuitcomic.data.HomeSection
 import name.gaspardruan.nuitcomic.data.AndroidRelease
-import name.gaspardruan.nuitcomic.data.SearchStatus
 import name.gaspardruan.nuitcomic.BuildConfig
 
 internal sealed interface Destination {
@@ -32,13 +34,14 @@ internal sealed interface Destination {
 internal data class LoadState<T>(val value: T? = null, val loading: Boolean = true, val error: String? = null)
 internal data class SectionState(
     val section: HomeSection? = null,
+    val day: Int = 0,
     val comics: List<Comic> = emptyList(),
     val page: Int = 0,
     val loading: Boolean = false,
     val finished: Boolean = false,
     val error: String? = null,
 )
-private data class SearchRequest(val query: String, val status: SearchStatus, val visible: Boolean)
+private data class SearchRequest(val query: String, val hasIndex: Boolean, val lastSyncAt: Long?, val visible: Boolean)
 
 /** Screen state lives here; repositories own stored data and Compose owns transient controls. */
 internal class AppViewModel(private val repository: ComicRepository) : ViewModel() {
@@ -88,18 +91,23 @@ internal class AppViewModel(private val repository: ComicRepository) : ViewModel
             }
         }
         viewModelScope.launch {
+            var completedSearch: Pair<String, Long?>? = null
             combine(_query, repository.searchStatus, _tab, _destinations) { query, status, tab, destinations ->
-                SearchRequest(query.trim(), status, tab == 2 && destinations.isEmpty())
-            }.collectLatest { (query, status, visible) ->
-                    if (!visible) return@collectLatest
-                    if (query.isEmpty() || !status.hasIndex) {
-                        _results.value = LoadState(emptyList(), loading = false)
-                    } else {
-                        _results.value = LoadState(loading = true)
-                        delay(300)
-                        _results.value = load { repository.search(query) }
-                    }
+                SearchRequest(query.trim(), status.hasIndex, status.lastSyncAt, tab == 2 && destinations.isEmpty())
+            }.distinctUntilChanged().collectLatest { request ->
+                if (!request.visible) return@collectLatest
+                val key = request.query to request.lastSyncAt
+                if (request.query.isEmpty() || !request.hasIndex) {
+                    completedSearch = null
+                    _results.value = LoadState(emptyList(), loading = false)
+                } else if (completedSearch != key || _results.value.loading || _results.value.error != null) {
+                    val previous = _results.value.value.takeIf { completedSearch?.first == request.query }
+                    _results.value = LoadState(previous)
+                    delay(300)
+                    _results.value = load { repository.search(request.query) }
+                    completedSearch = key
                 }
+            }
         }
     }
 
@@ -126,7 +134,9 @@ internal class AppViewModel(private val repository: ComicRepository) : ViewModel
         when (destination) {
             is Destination.Detail -> {
                 reloadChapters()
-                _detailRecommendations.value = LoadState(_random.value.value?.filter { it.id != destination.comic.id })
+                _detailRecommendations.value = LoadState(_random.value.value?.takeUnless { comics ->
+                    comics.any { it.id == destination.comic.id }
+                })
                 refreshDetailRecommendations()
             }
             is Destination.Section -> {
@@ -176,9 +186,18 @@ internal class AppViewModel(private val repository: ComicRepository) : ViewModel
         val previous = _detailRecommendations.value.value
         _detailRecommendations.value = LoadState(previous)
         detailRecommendationsJob = viewModelScope.launch {
-            val result = load { repository.random().filter { it.id != comic.id }.distinctBy { it.id } }
+            val result = load { repository.random(excludedID = comic.id) }
             _detailRecommendations.value = if (result.error != null) result.copy(value = previous) else result
         }
+    }
+
+    fun selectSectionDay(day: Int) {
+        require(day in 0..6)
+        val state = _section.value
+        if (state.day == day) return
+        destinationJob?.cancel()
+        _section.value = SectionState(section = state.section, day = day)
+        nextPage()
     }
 
     fun nextPage() {
@@ -189,12 +208,13 @@ internal class AppViewModel(private val repository: ComicRepository) : ViewModel
         destinationJob = viewModelScope.launch {
             try {
                 val page = state.page + 1
-                val comics = repository.list(section, page)
-                val combined = (state.comics + comics).distinctBy { it.id }
+                val result = repository.list(section, page, state.day)
+                currentCoroutineContext().ensureActive()
+                val combined = (state.comics + result.comics).distinctBy { it.id }
                 _section.value = state.copy(
                     comics = combined,
                     page = page,
-                    finished = combined.size == state.comics.size,
+                    finished = result.lastPage || combined.size == state.comics.size,
                 )
             } catch (error: CancellationException) {
                 throw error

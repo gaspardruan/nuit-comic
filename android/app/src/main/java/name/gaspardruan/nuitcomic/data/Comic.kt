@@ -20,7 +20,7 @@ data class Comic(
 data class Chapter(val id: Int, val title: String, val images: List<String>)
 
 enum class HomeSection {
-    NEW, UPDATED, RECOMMENDED, MOST_READ, MOST_FOLLOWED, COMPLETED, MOST_SEARCHED
+    POPULAR, NEW, RANKING, RECOMMENDED
 }
 
 data class HomeFeed(val sections: Map<HomeSection, List<Comic>>)
@@ -35,6 +35,10 @@ data class StoredComic(
     val updatedAt: Long = 0,
 )
 
+internal data class CatalogWatermark(val updatedAt: Long, val maxID: Int)
+
+data class ComicPage(val comics: List<Comic>, val lastPage: Boolean)
+
 data class SearchStatus(
     val hasIndex: Boolean = false,
     val isRefreshing: Boolean = false,
@@ -45,7 +49,7 @@ data class SearchStatus(
 
 object ServerConfig {
     const val referer = "https://yymh.app/"
-    const val apiBaseUrl = "https://yymh.app/home/api"
+    const val apiBaseUrl = "https://yymh.app/api"
     const val imageBaseUrl = "https://icnyy.tengxun.best/public"
     const val pageSize = 20
 

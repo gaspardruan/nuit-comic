@@ -11,6 +11,14 @@ import SQLite3
 struct SearchStatus: Sendable {
     let comicCount: Int
     let lastSyncAt: Date?
+    let lastFullSyncAt: Date?
+    let sourceUpdatedAt: Date?
+    let maximumComicID: Int?
+
+    func needsFullSync(at now: Date) -> Bool {
+        guard let lastFullSyncAt, sourceUpdatedAt != nil, maximumComicID != nil else { return true }
+        return now.timeIntervalSince(lastFullSyncAt) >= 7 * 24 * 60 * 60
+    }
 }
 
 actor ComicSearchStore {
@@ -39,18 +47,55 @@ actor ComicSearchStore {
 
     func status() throws -> SearchStatus {
         try prepareDatabaseIfNeeded()
-
+        let sql = """
+            SELECT COUNT(*), MAX(CAST(update_time AS REAL)), MAX(CAST(comic_id AS INTEGER))
+            FROM comic_search;
+            """
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw SearchDatabaseError.prepare(message: lastErrorMessage())
+        }
+        defer { sqlite3_finalize(statement) }
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw SearchDatabaseError.step(message: lastErrorMessage())
+        }
+        let seconds = sqlite3_column_double(statement, 1)
+        let maximumID = Int(sqlite3_column_int64(statement, 2))
         return SearchStatus(
-            comicCount: try scalarInt(sql: "SELECT COUNT(*) FROM comic_search;"),
-            lastSyncAt: try fetchLastSyncAt())
+            comicCount: Int(sqlite3_column_int64(statement, 0)),
+            lastSyncAt: try metadataDate(forKey: "last_sync_at"),
+            lastFullSyncAt: try metadataDate(forKey: "last_full_sync_at"),
+            sourceUpdatedAt: seconds.isFinite && seconds > 0 ? Date(timeIntervalSince1970: seconds) : nil,
+            maximumComicID: maximumID > 0 ? maximumID : nil
+        )
     }
 
     func replaceIndex(with comics: [Comic]) throws -> SearchStatus {
+        try writeIndex(comics, replacing: true)
+    }
+
+    func upsertIndex(with comics: [Comic]) throws -> SearchStatus {
+        try writeIndex(comics, replacing: false)
+    }
+
+    private func writeIndex(_ comics: [Comic], replacing: Bool) throws -> SearchStatus {
+        try Task.checkCancellation()
         try prepareDatabaseIfNeeded()
         try execute(sql: "BEGIN IMMEDIATE TRANSACTION;")
 
         do {
-            try execute(sql: "DELETE FROM comic_search;")
+            if replacing { try execute(sql: "DELETE FROM comic_search;") }
+
+            // FTS5 has no unique constraint on comic_id, so incremental updates replace matching rows.
+            var deletion: OpaquePointer?
+            if !replacing {
+                guard sqlite3_prepare_v2(
+                    database, "DELETE FROM comic_search WHERE comic_id = ?;", -1, &deletion, nil
+                ) == SQLITE_OK else {
+                    throw SearchDatabaseError.prepare(message: lastErrorMessage())
+                }
+            }
+            defer { sqlite3_finalize(deletion) }
 
             let insertSQL = """
                 INSERT INTO comic_search (
@@ -75,6 +120,15 @@ actor ComicSearchStore {
             defer { sqlite3_finalize(statement) }
 
             for comic in comics {
+                try Task.checkCancellation()
+                if !replacing {
+                    sqlite3_reset(deletion)
+                    sqlite3_clear_bindings(deletion)
+                    try bindInt64(Int64(comic.id), to: 1, in: deletion)
+                    guard sqlite3_step(deletion) == SQLITE_DONE else {
+                        throw SearchDatabaseError.step(message: lastErrorMessage())
+                    }
+                }
                 sqlite3_reset(statement)
                 sqlite3_clear_bindings(statement)
 
@@ -100,7 +154,11 @@ actor ComicSearchStore {
                 }
             }
 
-            try upsertMetadata(key: "last_sync_at", value: String(Date().timeIntervalSince1970))
+            try Task.checkCancellation()
+            let syncedAt = String(Date().timeIntervalSince1970)
+            try upsertMetadata(key: "last_sync_at", value: syncedAt)
+            if replacing { try upsertMetadata(key: "last_full_sync_at", value: syncedAt) }
+            try Task.checkCancellation()
             try execute(sql: "COMMIT TRANSACTION;")
         } catch {
             try? execute(sql: "ROLLBACK TRANSACTION;")
@@ -356,7 +414,7 @@ actor ComicSearchStore {
         }
     }
 
-    private func fetchLastSyncAt() throws -> Date? {
+    private func metadataDate(forKey key: String) throws -> Date? {
         let sql = "SELECT value FROM search_metadata WHERE key = ? LIMIT 1;"
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK
@@ -365,26 +423,12 @@ actor ComicSearchStore {
         }
         defer { sqlite3_finalize(statement) }
 
-        try bindText("last_sync_at", to: 1, in: statement)
+        try bindText(key, to: 1, in: statement)
         guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
 
         let rawValue = stringValue(statement, column: 0)
-        guard let seconds = Double(rawValue) else { return nil }
+        guard let seconds = Double(rawValue), seconds.isFinite, seconds > 0 else { return nil }
         return Date(timeIntervalSince1970: seconds)
-    }
-
-    private func scalarInt(sql: String) throws -> Int {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else {
-            throw SearchDatabaseError.prepare(message: lastErrorMessage())
-        }
-        defer { sqlite3_finalize(statement) }
-
-        guard sqlite3_step(statement) == SQLITE_ROW else {
-            throw SearchDatabaseError.step(message: lastErrorMessage())
-        }
-
-        return Int(sqlite3_column_int64(statement, 0))
     }
 
     private func stringValue(_ statement: OpaquePointer?, column: Int32) -> String {

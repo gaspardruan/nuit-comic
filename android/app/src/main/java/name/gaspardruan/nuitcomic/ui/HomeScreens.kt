@@ -1,6 +1,9 @@
 package name.gaspardruan.nuitcomic.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +40,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import name.gaspardruan.nuitcomic.R
 import name.gaspardruan.nuitcomic.data.Comic
 import name.gaspardruan.nuitcomic.data.HomeSection
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 
 @Composable
 internal fun HomeScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifier: Modifier) {
@@ -48,19 +60,18 @@ internal fun HomeScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifier:
     LazyColumn(modifier.fillMaxSize()) {
         if (home.loading) item { LoadingState(Modifier.height(64.dp)) }
         if (home.error != null) item { ErrorState(home.error, model::reloadHome) }
-        val sections = listOf(HomeSection.NEW, HomeSection.UPDATED, HomeSection.MOST_READ, HomeSection.MOST_FOLLOWED, HomeSection.COMPLETED, HomeSection.RECOMMENDED, HomeSection.MOST_SEARCHED)
+        val sections = feed.sections.keys
         sections.forEach { section ->
             val comics = feed.sections[section].orEmpty()
             if (comics.isNotEmpty()) {
                 item(key = "heading-$section") {
                     Row(
-                        Modifier.fillMaxWidth().then(
-                            if (section != HomeSection.MOST_SEARCHED) Modifier.clickable { model.navigate(Destination.Section(section)) } else Modifier
-                        ).padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 8.dp),
+                        Modifier.fillMaxWidth().clickable { model.navigate(Destination.Section(section)) }
+                            .padding(start = 16.dp, end = 12.dp, top = 24.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(stringResource(section.titleResource), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        if (section != HomeSection.MOST_SEARCHED) Icon(Icons.Default.ChevronRight, stringResource(R.string.common_see_all), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(Icons.Default.ChevronRight, stringResource(R.string.common_see_all), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 comicGrid(comics, section.name, columns, onComic)
@@ -83,6 +94,15 @@ internal fun HomeScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifier:
 internal fun SectionScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifier: Modifier) {
     val state by model.section.collectAsStateWithLifecycle()
     val scroll = rememberLazyListState()
+    var scrolledSection by rememberSaveable { mutableStateOf(state.section?.name) }
+    var scrolledDay by rememberSaveable { mutableIntStateOf(state.day) }
+    LaunchedEffect(state.section, state.day) {
+        if (scrolledSection != state.section?.name || scrolledDay != state.day) {
+            scrolledSection = state.section?.name
+            scrolledDay = state.day
+            scroll.scrollToItem(0)
+        }
+    }
     LaunchedEffect(scroll, state.comics.size, state.loading, state.finished, state.error) {
         snapshotFlow { (scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= state.comics.size - 4 }
             .distinctUntilChanged()
@@ -90,18 +110,35 @@ internal fun SectionScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifi
                 if (nearEnd && !state.loading && !state.finished && state.error == null) model.nextPage()
             }
     }
-    LazyColumn(modifier.fillMaxSize(), state = scroll, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items(state.comics, key = { it.id }) { comic -> ComicRow(comic, { onComic(comic) }) }
-        item {
-            when {
-                state.loading -> LoadingState(Modifier.height(110.dp))
-                state.error != null -> ErrorState(state.error, model::nextPage)
-                state.finished -> Text(
-                    stringResource(if (state.comics.isEmpty()) R.string.common_empty else R.string.common_end),
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    Column(modifier.fillMaxSize()) {
+        if (state.section in setOf(HomeSection.POPULAR, HomeSection.NEW, HomeSection.RECOMMENDED)) {
+            val today = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (0..6).forEach { day ->
+                    FilterChip(selected = state.day == day, onClick = { model.selectSectionDay(day) }, label = {
+                        Text(when (day) {
+                            0 -> stringResource(R.string.section_today)
+                            1 -> stringResource(R.string.section_yesterday)
+                            else -> today.minusDays(day.toLong()).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+                        })
+                    })
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(state.comics, key = { it.id }) { comic -> ComicRow(comic, { onComic(comic) }) }
+            item {
+                when {
+                    state.loading -> LoadingState(Modifier.height(110.dp))
+                    state.error != null -> ErrorState(state.error, model::nextPage)
+                    state.finished -> Text(
+                        stringResource(if (state.comics.isEmpty()) R.string.common_empty else R.string.common_end),
+                        Modifier.fillMaxWidth().padding(24.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

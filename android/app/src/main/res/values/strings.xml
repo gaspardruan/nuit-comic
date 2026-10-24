@@ -18,12 +18,7 @@
     <string name="common_delete">Delete</string>
     <string name="common_clear">Clear</string>
     <string name="section_new">New</string>
-    <string name="section_updated">Updated</string>
     <string name="section_recommended">Recommended</string>
-    <string name="section_most_read">Most read</string>
-    <string name="section_most_followed">Most collected</string>
-    <string name="section_completed">Most read · Completed</string>
-    <string name="section_most_searched">Most searched</string>
     <string name="section_random">You may also like</string>
     <string name="detail_views">%1$s views</string>
     <string name="detail_collect">Collect</string>
@@ -59,8 +54,6 @@
     <string name="shelf_progress">Chapter %1$d / %2$d</string>
     <string name="shelf_unread">Not read yet</string>
     <string name="search_prompt">Title, description, keywords, author</string>
-    <string name="search_preparing">Preparing search…</string>
-    <string name="search_cached_error">Search update failed. Your saved index is still available.</string>
     <string name="search_history">Recent searches</string>
     <string name="search_history_empty">Find your next comic.</string>
     <string name="search_clear_title">Clear search history?</string>
@@ -70,14 +63,20 @@
     <string name="about_title">About</string>
     <string name="about_intro">A comic reader built for learning, with a focus on a comfortable reading experience.</string>
     <string name="about_version">Version</string>
-    <string name="about_comic_count">Indexed comics</string>
-    <string name="about_last_sync">Search index updated</string>
-    <string name="about_not_synced">Not synced yet</string>
-    <string name="about_refresh_index">Refresh search index</string>
     <string name="about_links">Links</string>
     <string name="about_android_releases">Android releases · Download APK</string>
     <string name="update_title">An update is available</string>
     <string name="update_message">NuitComic %1$s is available for Android.</string>
     <string name="update_download">View update</string>
     <string name="update_later">Later</string>
+    <string name="section_popular">Everyone is reading</string>
+    <string name="section_ranking">Ranking</string>
+    <string name="section_today">Today</string>
+    <string name="section_yesterday">Yesterday</string>
+    <string name="search_preparing">Preparing search…</string>
+    <string name="search_cached_error">Search update failed. Your saved index is still available.</string>
+    <string name="about_comic_count">Indexed comics</string>
+    <string name="about_last_sync">Search index updated</string>
+    <string name="about_not_synced">Not synced yet</string>
+    <string name="about_refresh_index">Refresh search index</string>
 </resources>

@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import name.gaspardruan.nuitcomic.R
@@ -46,6 +48,7 @@ import name.gaspardruan.nuitcomic.data.ComicRepository
 fun NuitComicApp(repository: ComicRepository, readerActive: Boolean = false,
                 onRead: (Comic, List<Chapter>, Int, Int) -> Unit) {
     val model: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { model.refreshSearch() }
     val tab by model.tab.collectAsStateWithLifecycle()
     val destinations by model.destinations.collectAsStateWithLifecycle()
     val destination = destinations.lastOrNull()

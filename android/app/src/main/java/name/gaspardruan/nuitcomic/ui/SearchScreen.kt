@@ -102,7 +102,7 @@ internal fun SearchScreen(model: AppViewModel, onComic: (Comic) -> Unit, modifie
                     }
                 }
             }
-            results.loading -> LoadingState(Modifier.weight(1f))
+            results.loading && results.value.isNullOrEmpty() -> LoadingState(Modifier.weight(1f))
             results.error != null -> ErrorState(results.error, { model.refreshSearch(true) })
             results.value.isNullOrEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(stringResource(R.string.search_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant)

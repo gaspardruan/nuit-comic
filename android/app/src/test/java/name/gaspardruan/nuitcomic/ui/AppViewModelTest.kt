@@ -11,6 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -27,6 +28,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import name.gaspardruan.nuitcomic.data.Chapter
 import name.gaspardruan.nuitcomic.data.Comic
+import name.gaspardruan.nuitcomic.data.CatalogWatermark
+import name.gaspardruan.nuitcomic.data.ComicPage
 import name.gaspardruan.nuitcomic.data.ComicDatabase
 import name.gaspardruan.nuitcomic.data.ComicRepository
 import name.gaspardruan.nuitcomic.data.ComicSource
@@ -179,6 +182,116 @@ class AppViewModelTest {
         assertNull(viewModel.chapters.value.error)
     }
 
+    @Test
+    fun detailRequestsSixRecommendationsWithTheCurrentComicExcluded() = runBlocking {
+        val alternatives = (2..7).map { Comic(it, "Alternative $it") }
+        source.recommendations = CompletableDeferred(listOf(firstComic) + alternatives)
+        openLoaded(firstComic, firstChapters)
+        withTimeout(5_000) { viewModel.detailRecommendations.first { !it.loading } }
+        assertEquals(alternatives, viewModel.detailRecommendations.value.value)
+        assertEquals(firstComic.id, source.recommendationExclusions.last())
+    }
+
+    @Test
+    fun unchangedQueryRefreshesAfterTheBackgroundIndexSyncCompletes() = runBlocking {
+        withTimeout(5_000) { repository.searchStatus.first { it.hasIndex && !it.isRefreshing } }
+        viewModel.selectTab(2)
+        viewModel.search("book")
+        awaitSearch(emptyList())
+        assertTrue(viewModel.results.value.value.orEmpty().isEmpty())
+        source.comics = listOf(firstComic, secondComic)
+        source.catalogGate = CompletableDeferred()
+        timestamp.incrementAndGet()
+        viewModel.refreshSearch(force = true)
+        withTimeout(5_000) { repository.searchStatus.first { it.isRefreshing } }
+        source.catalogGate?.complete(Unit)
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.comicCount == 2 } }
+        awaitSearch(listOf(firstComic, secondComic))
+        assertEquals("book", viewModel.query.value)
+        assertEquals(setOf(firstComic, secondComic), viewModel.results.value.value?.toSet())
+    }
+
+    @Test
+    fun backgroundRefreshAndFailureKeepExistingLocalResultsVisible() = runBlocking {
+        withTimeout(5_000) { repository.searchStatus.first { it.hasIndex && !it.isRefreshing } }
+        source.comics = listOf(firstComic)
+        timestamp.incrementAndGet()
+        viewModel.refreshSearch(force = true)
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.comicCount == 1 } }
+        viewModel.selectTab(2)
+        viewModel.search("book")
+        awaitSearch(listOf(firstComic))
+        source.catalogGate = CompletableDeferred()
+        viewModel.refreshSearch(force = true)
+        withTimeout(5_000) { repository.searchStatus.first { it.isRefreshing } }
+        assertFalse(viewModel.results.value.loading)
+        assertEquals(listOf(firstComic), viewModel.results.value.value)
+        source.catalogGate?.completeExceptionally(IOException("Offline"))
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.error != null } }
+        assertFalse(viewModel.results.value.loading)
+        assertEquals(listOf(firstComic), viewModel.results.value.value)
+    }
+
+    @Test
+    fun rapidlyRestoringThePreviousQueryCannotLeaveSearchStuckLoading() = runBlocking {
+        withTimeout(5_000) { repository.searchStatus.first { it.hasIndex && !it.isRefreshing } }
+        source.comics = listOf(firstComic)
+        timestamp.incrementAndGet()
+        viewModel.refreshSearch(force = true)
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.comicCount == 1 } }
+        viewModel.selectTab(2)
+        viewModel.search("First")
+        awaitSearch(listOf(firstComic))
+        viewModel.search("Firstx")
+        assertTrue(viewModel.results.value.loading)
+        viewModel.search("First")
+        awaitSearch(listOf(firstComic))
+        assertEquals(listOf(firstComic), viewModel.results.value.value)
+    }
+
+    @Test
+    fun incrementalIndexMergeRefreshesTheSameLocalSearchQuery() = runBlocking {
+        withTimeout(5_000) { repository.searchStatus.first { it.hasIndex && !it.isRefreshing } }
+        val original = firstComic.copy(updateTime = 1_000)
+        source.comics = listOf(original)
+        viewModel.refreshSearch(force = true)
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.comicCount == 1 } }
+        viewModel.selectTab(2)
+        viewModel.search("book")
+        awaitSearch(listOf(original))
+        source.comics = listOf(secondComic.copy(updateTime = 2_000))
+        timestamp.addAndGet(12 * 60 * 60 * 1_000L)
+        viewModel.refreshSearch()
+        withTimeout(5_000) { repository.searchStatus.first { !it.isRefreshing && it.comicCount == 2 } }
+        awaitSearch(listOf(original, source.comics.single()))
+        assertEquals("book", viewModel.query.value)
+    }
+
+    @Test
+    fun selectingAnotherDayResetsPaginationAndIgnoresTheOldDayResponse() = runBlocking {
+        viewModel.navigate(Destination.Section(HomeSection.NEW))
+        val today = source.sectionRequests.receive()
+        viewModel.selectSectionDay(1)
+        val yesterday = source.sectionRequests.receive()
+        assertEquals(1, yesterday.day)
+        assertEquals(1, yesterday.page)
+        yesterday.response.complete(ComicPage(listOf(secondComic), true))
+        withTimeout(5_000) { viewModel.section.first { it.finished } }
+        today.response.complete(ComicPage(listOf(firstComic), false))
+        withTimeout(5_000) { today.job.join() }
+        assertEquals(1, viewModel.section.value.day)
+        assertEquals(listOf(secondComic), viewModel.section.value.comics)
+    }
+
+    private suspend fun awaitSearch(expected: List<Comic>) = withTimeout(5_000) {
+        // Room finishes on its own executor; keep the debounce clock moving as its flows resume.
+        do {
+            mainDispatcher.scheduler.advanceTimeBy(300)
+            mainDispatcher.scheduler.runCurrent()
+            delay(1)
+        } while (viewModel.results.value.loading || viewModel.results.value.value?.toSet() != expected.toSet())
+    }
+
     private suspend fun openLoaded(comic: Comic, chapters: List<Chapter>) {
         viewModel.navigate(Destination.Detail(comic))
         chapterRequest(comic).response.complete(chapters)
@@ -198,16 +311,37 @@ private class ChapterRequest(val comicID: Int, val job: Job) {
     val response = CompletableDeferred<List<Chapter>>()
 }
 
+private class SectionPageRequest(val day: Int, val page: Int, val job: Job) {
+    val response = CompletableDeferred<ComicPage>()
+}
+
 private class FakeComicSource : ComicSource {
     val chapterRequests = Channel<ChapterRequest>(Channel.UNLIMITED)
+    val sectionRequests = Channel<SectionPageRequest>(Channel.UNLIMITED)
+    private val pendingPages = CopyOnWriteArrayList<CompletableDeferred<ComicPage>>()
     private val pending = CopyOnWriteArrayList<ChapterRequest>()
     private val closed = AtomicBoolean(false)
     @Volatile var recommendations: CompletableDeferred<List<Comic>>? = null
+    val recommendationExclusions = CopyOnWriteArrayList<Int?>()
 
+    override suspend fun changedComics(watermark: CatalogWatermark) = comics
     override suspend fun home() = HomeFeed(emptyMap())
-    override suspend fun allComics() = emptyList<Comic>()
-    override suspend fun list(section: HomeSection, page: Int) = emptyList<Comic>()
-    override suspend fun random() = recommendations?.await() ?: emptyList()
+    var comics = emptyList<Comic>()
+    var catalogGate: CompletableDeferred<Unit>? = null
+    override suspend fun allComics(): List<Comic> {
+        catalogGate?.await()
+        return comics
+    }
+    override suspend fun list(section: HomeSection, page: Int, day: Int): ComicPage {
+        val request = SectionPageRequest(day, page, currentCoroutineContext().job)
+        pendingPages += request.response
+        sectionRequests.trySend(request)
+        return withContext(NonCancellable) { request.response.await() }
+    }
+    override suspend fun random(excludedID: Int?): List<Comic> {
+        recommendationExclusions += excludedID
+        return recommendations?.await()?.filter { it.id != excludedID }.orEmpty()
+    }
 
     override suspend fun chapters(comicID: Int): List<Chapter> {
         val request = ChapterRequest(comicID, currentCoroutineContext().job)
@@ -221,6 +355,8 @@ private class FakeComicSource : ComicSource {
     fun finishPending() {
         closed.set(true)
         pending.forEach { it.response.complete(emptyList()) }
+        pendingPages.forEach { it.complete(ComicPage(emptyList(), true)) }
         recommendations?.complete(emptyList())
+        catalogGate?.complete(Unit)
     }
 }

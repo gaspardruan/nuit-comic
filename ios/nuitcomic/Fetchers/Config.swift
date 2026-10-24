@@ -14,11 +14,9 @@ enum ServerConfig {
 
     static let referer = "https://yymh.app/"
 
-    static let apiBaseUrl = "https://yymh.app/home/api"
+    static let apiBaseUrl = "https://yymh.app/api"
 
     static let imageBaseUrl = "https://icnyy.tengxun.best/public"
-
-    static let pageSize = 20
 
     // Kingfisher Request Modifier
     static let requestModifier = AnyModifier { request in
@@ -28,9 +26,10 @@ enum ServerConfig {
     }
 }
 
-let jsonStorage: Storage<String, Data> = {
+private let chapterStorage: Storage<String, Data> = {
     let diskConfig = DiskConfig(
-        name: "json_cache"
+        name: "chapter_directories_v1",
+        maxSize: 32 * 1024 * 1024
     )
 
     let memoryConfig = MemoryConfig(
@@ -38,13 +37,32 @@ let jsonStorage: Storage<String, Data> = {
         countLimit: 100
     )
 
-    return try! Storage(
+    let storage = try! Storage<String, Data>(
         diskConfig: diskConfig,
         memoryConfig: memoryConfig,
         fileManager: .default,
         transformer: TransformerFactory.forData()
     )
+    try? storage.removeExpiredObjects()
+    return storage
 }()
+
+func prepareChapterCache() {
+    // Initialize and trim the current cache on the startup background task.
+    _ = chapterStorage
+    let legacyDirectory = URL.cachesDirectory.appending(path: "json_cache", directoryHint: .isDirectory)
+    try? FileManager.default.removeItem(at: legacyDirectory)
+}
+
+extension ChapterCache {
+    static let shared = ChapterCache(
+        readData: { try? chapterStorage.object(forKey: String($0)) },
+        writeData: {
+            try? chapterStorage.setObject($1, forKey: String($0))
+            try? chapterStorage.removeExpiredObjects()
+        }
+    )
+}
 
 func setupKingfisher() {
     let cache = ImageCache.default

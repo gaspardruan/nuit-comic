@@ -15,46 +15,21 @@ struct HomeView: View {
             content
                 .navigationTitle("home.title")
         }
-        .task { await fetcher.fetchAll() }
+        .task { await fetcher.loadIfNeeded() }
     }
 
     @ViewBuilder
     private var content: some View {
         if let homeComic = fetcher.homeComic {
             ScrollView(.vertical) {
-                NavigableSectionView(
-                    section: .newComics,
-                    comics: homeComic.newComics
-                )
-                NavigableSectionView(
-                    section: .updatedComics,
-                    comics: homeComic.updatedComics
-                )
-                NavigableSectionView(
-                    section: .mostReadComics,
-                    comics: homeComic.mostReadComics
-                )
-                NavigableSectionView(
-                    section: .mostFollowedComics,
-                    comics: homeComic.mostFollowedComics
-                )
-                NavigableSectionView(
-                    section: .mostReadOverComics,
-                    comics: homeComic.mostReadOverComics
-                )
-                NavigableSectionView(
-                    section: .recommendedComics,
-                    comics: homeComic.recommendedComics
-                )
-
-                ComicSection(comics: homeComic.mostSearchedComics) {
-                    Text(HomeSection.mostSearchedComics.localizedTitleKey)
-                        .font(.title3)
-                        .fontWeight(.semibold)
-                }
-
+                section(.popularComics, comics: homeComic.popularComics)
+                section(.newComics, comics: homeComic.newComics)
+                section(.rankedComics, comics: homeComic.rankedComics)
+                section(.recommendedComics, comics: homeComic.recommendedComics)
                 RandomComicSection()
+
             }
+            .refreshable { await fetcher.fetchAll() }
 
         } else if let error = fetcher.errorMessage {
             ContentUnavailableView(
@@ -65,6 +40,11 @@ struct HomeView: View {
         } else {
             ProgressView("home.loading")
         }
+    }
+
+    @ViewBuilder
+    private func section(_ section: HomeSection, comics: [Comic]) -> some View {
+        if !comics.isEmpty { NavigableSectionView(section: section, comics: comics) }
     }
 
     private func fetchAll() {

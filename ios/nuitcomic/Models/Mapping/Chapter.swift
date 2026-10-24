@@ -14,31 +14,37 @@ struct Chapter: Decodable, Identifiable {
     let imageList: [String]
 
     enum CodingKeys: String, CodingKey {
-        case id
-        case title
+        case id, title
         case createTime = "create_time"
         case imageList = "imagelist"
     }
 
+    init(id: Int, title: String, createTime: Date, imageList: [String]) {
+        self.id = id
+        self.title = title
+        self.createTime = createTime
+        self.imageList = imageList
+    }
+
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = Int(try container.decode(String.self, forKey: .id))!
-        self.title = try container.decode(String.self, forKey: .title)
-        let dateString = try container.decode(String.self, forKey: .createTime)
-        self.createTime = transTime(from: dateString)
-        let imageListString = try container.decode(
-            String.self,
-            forKey: .imageList
-        )
-        self.imageList = imageListString.split(separator: ",").map {
-            $0.trimmingCharacters(in: .whitespaces)
+        guard let id = Int(try container.text(forKey: .id)) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .id, in: container, debugDescription: "Invalid chapter ID")
         }
-        .filter { !$0.isEmpty }.map { "\(ServerConfig.imageBaseUrl)\($0)" }
+        self.id = id
+        self.title = try container.text(forKey: .title)
+        self.createTime = transTime(from: try container.text(forKey: .createTime))
+        self.imageList = try container.text(forKey: .imageList)
+            .split(separator: ",")
+            .map { imageURL(String($0)) }
+            .filter { !$0.isEmpty }
     }
 }
 
 struct Chapters: Decodable {
     let list: [Chapter]
+    let lastPage: Bool?
 }
 
 struct ChaptersWrapper: Decodable {

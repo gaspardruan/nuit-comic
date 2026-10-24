@@ -113,7 +113,7 @@ struct AboutView: View {
                     Button("common.done") { dismiss() }
                 }
             }
-            .task {
+            .task(id: appState.searchStatus?.lastSyncAt) {
                 status = try? await appState.searchIndexStatus()
             }
         }

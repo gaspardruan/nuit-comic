@@ -24,16 +24,9 @@ final class ApiClient {
         _ relativeUrl: String,
         method: HTTPMethod = .get,
         parameters: Parameters? = nil,
-        encoding: ParameterEncoding? = nil,
-        cache: Bool = true
+        encoding: ParameterEncoding? = nil
     ) async throws -> T {
-        let cacheKey =
-            "\(relativeUrl)_\(method.rawValue)_\(parameters?.description ?? "")"
         let absoluteUrl = "\(ServerConfig.apiBaseUrl)\(relativeUrl)"
-
-        if cache, let cached = try? jsonStorage.object(forKey: cacheKey) {
-            return try JSONDecoder().decode(T.self, from: cached)
-        }
 
         let encoding =
             encoding
@@ -53,15 +46,13 @@ final class ApiClient {
             method: method,
             parameters: parameters,
             encoding: encoding,
+            headers: [.init(name: "Referer", value: ServerConfig.referer)],
         )
         .validate()
 
         let data = try await request.serializingData().value
 
-        if cache {
-            try? jsonStorage.setObject(data, forKey: cacheKey)
-        }
-
+        try validateAPIResponse(data)
         return try JSONDecoder().decode(T.self, from: data)
     }
 
